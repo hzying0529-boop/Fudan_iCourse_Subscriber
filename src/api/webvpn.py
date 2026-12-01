@@ -112,6 +112,10 @@ def get_ordinary_url(vpn_url: str) -> str:
     return original
 
 
+class WebVPNGatewayError(RuntimeError):
+    """A transient HTTP failure while redeeming the WebVPN ticket."""
+
+
 class WebVPNSession:
     """Manages a WebVPN session with full IDP authentication."""
 
@@ -573,18 +577,35 @@ class WebVPNSession:
                 if resp.status_code == 200:
                     print("    Session established.")
                     return
+                if resp.status_code in (502, 503, 504):
+                    # Ticket redemption can set the cookie before a later
+                    # redirect hits a gateway error. CAS can use that session.
+                    chain = " -> ".join(
+                        str(response.status_code) for response in (*resp.history, resp)
+                    )
+                    if self._has_session_ticket():
+                        print(f"    Session cookie set despite gateway error ({chain}).")
+                        return
+                    raise WebVPNGatewayError(
+                        f"WebVPN ticket request returned HTTP {resp.status_code} "
+                        f"(response chain: {chain}; no session cookie)"
+                    )
                 raise RuntimeError(
                     f"Failed to establish WebVPN session (status={resp.status_code})"
                 )
             except requests.exceptions.Timeout:
-                has_ticket = any(
-                    "wengine_vpn_ticket" in c.name
-                    for c in self.session.cookies
-                )
-                if has_ticket:
+                if self._has_session_ticket():
                     print("    Session cookie set despite timeout.")
                     return
                 if attempt < 2:
                     print(f"    Timeout, retrying ({attempt + 2}/3)...")
                     continue
                 raise
+
+    def _has_session_ticket(self) -> bool:
+        return any(
+            "wengine_vpn_ticket" in cookie.name
+            and cookie.value
+            and not cookie.is_expired()
+            for cookie in self.session.cookies
+        )
