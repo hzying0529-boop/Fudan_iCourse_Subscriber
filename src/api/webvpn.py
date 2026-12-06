@@ -116,6 +116,32 @@ class WebVPNGatewayError(RuntimeError):
     """A transient HTTP failure while redeeming the WebVPN ticket."""
 
 
+class AdditionalAuthenticationRequired(RuntimeError):
+    """The identity provider requires an interactive verification step."""
+
+
+def _login_token(response: requests.Response, stage: str) -> str:
+    response.raise_for_status()
+    data = response.json()
+    code = data.get("code")
+    if str(code) != "200":
+        code_label = str(code) if str(code).isascii() and str(code).isdecimal() else "unknown"
+        raise RuntimeError(f"{stage} authentication failed (code={code_label})")
+
+    if data.get("second"):
+        raise AdditionalAuthenticationRequired(
+            f"{stage} requires additional verification in Fudan UIS. "
+            "Open the official login page in your browser to complete the prompted step."
+        )
+
+    token = data.get("loginToken")
+    if not isinstance(token, str) or not token.strip():
+        raise RuntimeError(
+            f"{stage} returned code 200 without a login token or additional verification flag"
+        )
+    return token
+
+
 class WebVPNSession:
     """Manages a WebVPN session with full IDP authentication."""
 
@@ -291,16 +317,7 @@ class WebVPNSession:
             },
             timeout=60,
         )
-        data = resp.json()
-
-        if str(data.get("code")) != "200":
-            raise RuntimeError(
-                f"iCourse CAS auth failed (code={data.get('code')})"
-            )
-
-        login_token = data.get("loginToken", "")
-        if not login_token:
-            raise RuntimeError("No loginToken in iCourse CAS response")
+        login_token = _login_token(resp, "iCourse CAS")
         print("    loginToken: OK")
 
         # Step 6: Get CAS ticket (through WebVPN)
@@ -515,18 +532,7 @@ class WebVPNSession:
             },
             timeout=60,
         )
-        data = resp.json()
-
-        if str(data.get("code")) != "200":
-            raise RuntimeError(
-                f"Authentication failed (code={data.get('code')})"
-            )
-
-        # loginToken is at top level, not nested under "data"
-        login_token = data.get("loginToken", "")
-        if not login_token:
-            raise RuntimeError("No loginToken in response")
-
+        login_token = _login_token(resp, "WebVPN")
         print("    loginToken: OK")
         return login_token
 

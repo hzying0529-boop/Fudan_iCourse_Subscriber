@@ -27,7 +27,11 @@ from src.runtime.reporter import Reporter
 from src.runtime.scheduler import Scheduler
 from src.ai.summarizer import Summarizer
 from src.ai.transcriber import Transcriber
-from src.api.webvpn import WebVPNGatewayError, WebVPNSession
+from src.api.webvpn import (
+    AdditionalAuthenticationRequired,
+    WebVPNGatewayError,
+    WebVPNSession,
+)
 
 
 def login_with_retry(max_attempts: int = 5) -> WebVPNSession:
@@ -40,6 +44,8 @@ def login_with_retry(max_attempts: int = 5) -> WebVPNSession:
             print("[Login] iCourse CAS...")
             vpn.authenticate_icourse()
             return vpn
+        except AdditionalAuthenticationRequired:
+            raise
         except Exception as e:
             if attempt < max_attempts - 1:
                 delay = min(5 * 2**attempt, 40) if isinstance(e, WebVPNGatewayError) else 5
