@@ -8,6 +8,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
+function Add-ConfiguredFfmpegToPath {
+    $envFile = Join-Path $RepoRoot '.env'
+    if (-not (Test-Path $envFile)) { return }
+    $line = Select-String -LiteralPath $envFile -Pattern '^\s*FFMPEG_PATH\s*=' | Select-Object -First 1
+    if (-not $line) { return }
+    $path = ($line.Line -split '=', 2)[1].Trim().Trim('"').Trim("'")
+    if ($path -and (Test-Path -LiteralPath $path -PathType Leaf)) {
+        $env:PATH = (Split-Path -Parent $path) + ';' + $env:PATH
+    }
+}
+
+Add-ConfiguredFfmpegToPath
+
 function Find-Python {
     param([string]$Requested)
     if ($Requested) {
@@ -35,7 +48,7 @@ if ($Bootstrap) {
     & $VenvPython -m pip install --upgrade pip
     & $VenvPython -m pip install -r (Join-Path $RepoRoot 'requirements.txt')
     if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
-        throw 'ffmpeg is missing. Install a trusted Windows build, reopen PowerShell, then run this command again.'
+        throw 'ffmpeg is missing. Install a trusted Windows build or set FFMPEG_PATH in .env, then run this command again.'
     }
     Write-Host 'Bootstrap complete. ASR models download automatically only when first needed.'
 }

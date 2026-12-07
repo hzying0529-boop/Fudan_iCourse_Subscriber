@@ -64,6 +64,12 @@ def require_configuration() -> None:
         missing.append("one LLM API key")
     if missing:
         raise RuntimeError("Missing .env values: " + ", ".join(missing))
+    configured_ffmpeg = os.environ.get("FFMPEG_PATH", "").strip()
+    if configured_ffmpeg:
+        ffmpeg = Path(configured_ffmpeg)
+        if not ffmpeg.is_file():
+            raise RuntimeError(f"FFMPEG_PATH does not point to a file: {ffmpeg}")
+        os.environ["PATH"] = str(ffmpeg.parent) + os.pathsep + os.environ.get("PATH", "")
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg is not on PATH. Install it first (see docs/local-run.md), then retry.")
 
