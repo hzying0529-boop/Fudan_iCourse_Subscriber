@@ -26,10 +26,12 @@ function Find-Python {
     throw 'Python 3.12+ was not found. Install it, then pass -PythonExe with its full path.'
 }
 
-$BasePython = Find-Python $PythonExe
 $VenvPython = Join-Path $RepoRoot '.venv\Scripts\python.exe'
 if ($Bootstrap) {
-    if (-not (Test-Path $VenvPython)) { & $BasePython -m venv (Join-Path $RepoRoot '.venv') }
+    if (-not (Test-Path $VenvPython)) {
+        $BasePython = Find-Python $PythonExe
+        & $BasePython -m venv (Join-Path $RepoRoot '.venv')
+    }
     & $VenvPython -m pip install --upgrade pip
     & $VenvPython -m pip install -r (Join-Path $RepoRoot 'requirements.txt')
     if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
@@ -38,7 +40,7 @@ if ($Bootstrap) {
     Write-Host 'Bootstrap complete. ASR models download automatically only when first needed.'
 }
 if (-not (Test-Path $VenvPython)) {
-    throw 'Virtual environment is missing. Run: .\scripts\local\run-local.ps1 -Bootstrap'
+    throw 'Virtual environment is missing. Run: .\scripts\local\run-local.ps1 -Bootstrap [-PythonExe C:\path\to\python.exe]'
 }
 $argsForRunner = @((Join-Path $RepoRoot 'scripts\local\local_runner.py'))
 if ($SyncOnly) { $argsForRunner += '--sync-only' }

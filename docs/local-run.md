@@ -13,6 +13,7 @@ GitHub 托管执行器会从其自身的云端 IP 登录复旦 WebVPN；当 UIS 
    ```
 
    此命令创建 `.venv` 并安装 Python 依赖。首次真正处理录播时还会下载 ASR 模型；如果校园网络无法下载 GitHub 文件，请在可访问 GitHub 的网络下先完成一次启动。
+   如果 Python 没有加入 PATH，请提供它的完整路径，例如 `-PythonExe 'D:\Tools\Python\python.exe'`。
 
 ## 日常运行
 
