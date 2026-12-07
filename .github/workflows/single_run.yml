@@ -12,18 +12,12 @@ on:
         required: false
         default: false
         type: boolean
-      allow_cloud_uis_login:
-        description: "I understand that cloud login can trigger UIS security verification"
-        required: true
-        default: false
-        type: boolean
 
 permissions:
   contents: write
 
 jobs:
   run:
-    if: ${{ inputs.allow_cloud_uis_login == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
 
@@ -167,16 +161,21 @@ jobs:
         env:
           StuId: ${{ secrets.STUID }}
           UISPsw: ${{ secrets.UISPSW }}
+          UIS_TOTP_SECRET: ${{ secrets.UIS_TOTP_SECRET }}
           COURSE_IDS: ${{ inputs.course_ids }}
           USE_OFFICIAL_TRANSCRIPT: ${{ inputs.use_official_transcript && '1' || '' }}
-          DASHSCOPE_API_KEY: ${{ secrets.DASHSCOPE_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
           SMTP_EMAIL: ${{ secrets.SMTP_EMAIL }}
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           RECEIVER_EMAIL: ${{ secrets.RECEIVER_EMAIL }}
-        run: python -u main.py
+          # All secrets, JSON-encoded. provider_env.py exports only the
+          # vars named by config.MODEL_PROVIDERS (api_key_env /
+          # base_url_env), so user-defined providers with custom env-var
+          # names work without editing this workflow.
+          SECRETS_CONTEXT: ${{ toJSON(secrets) }}
+        run: |
+          eval "$(python scripts/provider_env.py)"
+          unset SECRETS_CONTEXT
+          python -u main.py
 
       - name: Deploy database to data branch
         if: always()
@@ -234,3 +233,10 @@ jobs:
           git commit -q -m "chore: update encrypted database (sharded v2)"
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git"
           git push --force origin data
+
+  request-cleanup:
+    needs: run
+    if: ${{ always() }}
+    permissions:
+      actions: write
+    uses: ./.github/workflows/request-cleanup.yml

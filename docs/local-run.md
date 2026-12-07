@@ -6,7 +6,7 @@ GitHub 托管执行器会从其自身的云端 IP 登录复旦 WebVPN；当 UIS 
 
 1. 在这台电脑安装 Python 3.12，以及可信来源的 `ffmpeg`，重新打开 PowerShell 后确认 `ffmpeg -version` 有输出。
    如果是 winget 的便携版且 `ffmpeg` 没有加入 PATH，可以把 `ffmpeg.exe` 的完整路径写入 `.env` 的 `FFMPEG_PATH=`，无需更改系统设置。
-2. 在仓库根目录复制 `.env.example` 为 `.env`，填写自己的 UIS、课程、模型和邮件配置。`.env` 已被忽略，绝不能提交或发送给他人。
+2. 在仓库根目录复制 `.env.example` 为 `.env`，填写自己的 UIS、动态口令 Base32 密钥、课程、模型和邮件配置。`.env` 已被忽略，绝不能提交或发送给他人。动态口令需在 UIS 个人中心的“账号安全 → 动态口令”中绑定后获取；它是新版本自动完成二次验证所必需的。
 3. 在可访问 GitHub 的网络下运行：
 
    ```powershell

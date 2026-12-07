@@ -137,15 +137,25 @@ async function _attachShard(shardBytes) {
 }
 
 function _deriveState(row) {
+  // "no_video" is a soft error stage the backend records when the lecture
+  // has no playable video yet (it retries a few runs in case the recording
+  // appears later).  Render it as a gray informational badge, not a red
+  // failure.
+  if (row.error_stage === "no_video") return "novideo";
   if (row.error_stage) return "failed";
   if (row.summary && row.processed_at) return "ready";
-  if (row.transcript && !row.summary) return "processing";
+  // Processed, no summary, no error = a lecture the backend permanently
+  // skipped (no audio stream / empty transcript) and marked done.
+  // Distinct from "waiting" (enqueued, not yet run) so these don't show
+  // as perpetually pending in the UI.
+  if (row.processed_at) return "skipped";
+  if (row.transcript) return "processing";
   return "waiting";
 }
 
-function _queryAll(sql, params) {
-  if (!_db) return [];
-  const stmt = _db.prepare(sql);
+function _queryAll(sql, params, db = _db) {
+  if (!db) return [];
+  const stmt = db.prepare(sql);
   if (params) stmt.bind(params);
   const results = [];
   while (stmt.step()) results.push(stmt.getAsObject());
@@ -153,7 +163,7 @@ function _queryAll(sql, params) {
   return results;
 }
 
-function _getCourses() {
+function _getCourses(db = _db) {
   return _queryAll(`
     SELECT c.course_id AS course_id, c.title AS title, c.teacher AS teacher,
            COUNT(CASE WHEN l.summary IS NOT NULL THEN 1 END) AS summary_count,
@@ -162,35 +172,70 @@ function _getCourses() {
     FROM courses c
     LEFT JOIN lectures l ON c.course_id = l.course_id
     GROUP BY c.course_id
-    ORDER BY last_updated DESC NULLS LAST
-  `);
+    ORDER BY last_updated DESC NULLS LAST, c.course_id
+  `, [], db);
+}
+
+// Sort key parsed straight from sub_title — we deliberately do NOT trust the
+// `date` column. `date` is itself just substr(sub_title,1,10) on the backend
+// and is inconsistently back-filled: unprocessed lectures often ship with an
+// empty `date`, and `ORDER BY date` then floats that whole block ahead of the
+// populated rows (the cause of the two-run, out-of-chronological-order list).
+// Parsing sub_title here gives a reliable chronological order regardless.
+//   "2026-03-09第6-8节" -> { dateNum: 20260309, period: 6 }
+function _lectureOrderKey(subTitle) {
+  var s = String(subTitle || "");
+  var dm = s.match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  var dateNum = dm
+    ? parseInt(dm[1], 10) * 10000 + parseInt(dm[2], 10) * 100 + parseInt(dm[3], 10)
+    : null;
+  var pm = s.match(/第\s*(\d+)/);  // first period number, e.g. 第11-12节 -> 11
+  var period = pm ? parseInt(pm[1], 10) : 0;
+  return { dateNum: dateNum, period: period, raw: s };
 }
 
 function _getLectures(courseId) {
   const rows = _queryAll(`
     SELECT sub_id, sub_title, date, summary, processed_at,
            error_stage, error_msg, summary_model, transcript
-    FROM lectures WHERE course_id = ? ORDER BY date ASC
+    FROM lectures WHERE course_id = ?
   `, [courseId]);
-  return rows.map((r) => {
+  return _sortLectureRows(rows).map((r) => {
     r.state = _deriveState(r);
     delete r.transcript;
     return r;
   });
 }
 
-function _getLecture(subId) {
+function _sortLectureRows(rows) {
+  // Chronological ascending (earliest first); 第N-M节 breaks intra-day ties so
+  // a morning session sorts before an afternoon one. Lectures with no parseable
+  // date in their sub_title sort last (their position is genuinely unknown).
+  return rows.sort(function (a, b) {
+    var ka = _lectureOrderKey(a.sub_title), kb = _lectureOrderKey(b.sub_title);
+    if (ka.dateNum === null || kb.dateNum === null) {
+      if (ka.dateNum === null && kb.dateNum === null)
+        return _orderValues(ka.raw, kb.raw) || _orderValues(a.sub_id, b.sub_id);
+      return ka.dateNum === null ? 1 : -1;
+    }
+    if (ka.dateNum !== kb.dateNum) return ka.dateNum - kb.dateNum;
+    if (ka.period !== kb.period) return ka.period - kb.period;
+    return _orderValues(ka.raw, kb.raw) || _orderValues(a.sub_id, b.sub_id);
+  });
+}
+
+function _getLecture(subId, db = _db) {
   const rows = _queryAll(`
     SELECT l.*, c.title AS course_title, c.teacher
     FROM lectures l JOIN courses c ON l.course_id = c.course_id
     WHERE l.sub_id = ?
-  `, [subId]);
+  `, [subId], db);
   if (!rows.length) return null;
   rows[0].state = _deriveState(rows[0]);
   return rows[0];
 }
 
-function _getPptPages(subId) {
+function _getPptPages(subId, db = _db) {
   // Only return done pages with non-empty text — keeps the PPT viewer
   // free of pending placeholders and dropped pages.
   return _queryAll(`
@@ -198,8 +243,8 @@ function _getPptPages(subId) {
     FROM ppt_pages
     WHERE sub_id = ? AND ocr_status = 'done'
       AND text IS NOT NULL AND text != ''
-    ORDER BY created_sec ASC
-  `, [subId]);
+    ORDER BY created_sec ASC, page_num ASC
+  `, [subId], db);
 }
 
 function _searchSummaries(query, courseIds, page, pageSize, domains) {
@@ -262,7 +307,7 @@ function _searchSummaries(query, courseIds, page, pageSize, domains) {
            ${caseSql} AS hit_field
     FROM lectures l JOIN courses c ON l.course_id = c.course_id
     WHERE ` + whereClauses.join(" AND ") + `
-    ORDER BY l.processed_at DESC LIMIT ? OFFSET ?
+    ORDER BY l.processed_at DESC, l.sub_id DESC LIMIT ? OFFSET ?
   `, params.concat([pageSize + 1, offset]));
 
   var hasMore = rows.length > pageSize;
@@ -270,38 +315,11 @@ function _searchSummaries(query, courseIds, page, pageSize, domains) {
   return { results: rows, page: page, hasMore: hasMore };
 }
 
-function _getAllCourses(term) {
-  // Catalog of every course offered by the school for ``term`` (or all
-  // terms if undefined).  Populated by main.py's CRAWL_TERM-driven crawl;
-  // empty until that env var has been set at least once on the CI side.
-  if (term) {
-    return _queryAll(
-      "SELECT * FROM all_courses WHERE term = ? ORDER BY title",
-      [term],
-    );
-  }
-  return _queryAll(
-    "SELECT * FROM all_courses ORDER BY term DESC, title"
-  );
-}
-
-function _getAllCoursesTerms() {
-  return _queryAll(
-    "SELECT DISTINCT term FROM all_courses ORDER BY term DESC"
-  ).map((r) => r.term).filter(function (t) {
-    for (var gi = 0; gi < _INVALID_TERMS_GLOB.length; gi++) {
-      if (t.indexOf(_INVALID_TERMS_GLOB[gi].replace(/\*/g, "")) !== -1) return false;
-    }
-    for (var ei = 0; ei < _INVALID_TERMS_EXACT.length; ei++) {
-      if (t === _INVALID_TERMS_EXACT[ei]) return false;
-    }
-    return true;
-  });
-}
-
-function _buildCatalogWhere(filters) {
-  // Shared WHERE/params builder for paged search + count + dept distinct.
-  // Filters: { terms: string[], depts: string[], title: string, teacher: string }
+function _invalidTermExclusion() {
+  // Single source of truth for excluding pre-recording-system terms. Used by
+  // both the catalog WHERE builder and the term dropdown so the two never
+  // diverge (they previously used different mechanisms — SQL GLOB here vs a
+  // JS substring test in the dropdown — which could disagree).
   var clauses = [];
   var params = [];
   for (var gi = 0; gi < _INVALID_TERMS_GLOB.length; gi++) {
@@ -312,6 +330,24 @@ function _buildCatalogWhere(filters) {
     clauses.push("term != ?");
     params.push(_INVALID_TERMS_EXACT[ei]);
   }
+  return { clauses: clauses, params: params };
+}
+
+function _getAllCoursesTerms() {
+  var ex = _invalidTermExclusion();
+  var where = ex.clauses.length ? "WHERE " + ex.clauses.join(" AND ") : "";
+  return _queryAll(
+    "SELECT DISTINCT term FROM all_courses " + where + " ORDER BY term DESC",
+    ex.params,
+  ).map(function (r) { return r.term; });
+}
+
+function _buildCatalogWhere(filters) {
+  // Shared WHERE/params builder for paged search + count + dept distinct.
+  // Filters: { terms: string[], depts: string[], title: string, teacher: string }
+  var ex = _invalidTermExclusion();
+  var clauses = ex.clauses.slice();
+  var params = ex.params.slice();
   if (filters.terms && filters.terms.length) {
     clauses.push("term IN (" + filters.terms.map(function () { return "?"; }).join(",") + ")");
     for (var i = 0; i < filters.terms.length; i++) params.push(filters.terms[i]);
@@ -410,19 +446,79 @@ function _getAllCoursesDepts(termFilter, search) {
   return rows.map(function (r) { return r.dept; });
 }
 
-function _getSubscribedCourseIds() {
-  // The ``courses`` table holds courses we've actually run.  This is our
-  // best signal of "currently subscribed" without reading the
-  // COURSE_IDS secret (which GitHub never exposes back).
-  return _queryAll("SELECT course_id FROM courses").map((r) => r.course_id);
-}
-
 function _getMeta(key) {
   var rows = _queryAll("SELECT value FROM meta WHERE key = ?", [key]);
   return rows.length ? rows[0].value : null;
 }
 
+
+// The agent pins this reader for a turn so that a refresh can replace _db
+// without changing the data underneath an in-flight query.
+function _agentReader() {
+  const db = _db;
+  if (!db) return null;
+  let courses;
+  return {
+    courses() {
+      courses ??= _getCourses(db).map(row => ({
+        course_id: row.course_id, title: row.title || "", teacher: row.teacher || "",
+        lecture_count: row.total_count, updated_at: row.last_updated,
+      }));
+      return courses;
+    },
+    menu(courseId) {
+      const rows = _queryAll(
+        "SELECT sub_id, sub_title, substr(summary, 1, 80) AS summary, " +
+        "processed_at, error_stage, transcript != '' AS transcript " +
+        "FROM lectures WHERE course_id = ?", [courseId], db);
+      return _sortLectureRows(rows).map(row => {
+        const order = _lectureOrderKey(row.sub_title);
+        const date = order.dateNum === null ? null : String(order.dateNum);
+        return {
+          lecture_id: row.sub_id, title: row.sub_title || "",
+          date: date === null ? null : [date.slice(0, 4), date.slice(4, 6), date.slice(6)].join("-"),
+          period_start: order.period || null, state: _deriveState(row),
+          summary_excerpt: row.summary || null,
+        };
+      });
+    },
+    lecture: subId => _getLecture(subId, db),
+    ocr: subId => _getPptPages(subId, db),
+    ocrPending: subId => _queryAll(
+      "SELECT 1 FROM ppt_pages WHERE sub_id = ? AND ocr_status IN ('pending', 'processing') LIMIT 1",
+      [subId], db).length > 0,
+    candidates({ keywords, modes, course_ids }) {
+      const modeRank = { summary: 0, transcript: 1, ocr: 2 };
+      const sqlCourse = course_ids ? " AND l.course_id IN (" + course_ids.map(() => "?").join(", ") + ")" : "";
+      const found = modes.flatMap(mode => {
+        const condition = mode === "ocr"
+          ? "EXISTS (SELECT 1 FROM ppt_pages p WHERE p.sub_id = l.sub_id AND p.ocr_status = 'done' AND instr(lower(p.text), ?) > 0)"
+          : "instr(lower(l." + mode + "), ?) > 0";
+        return _queryAll(
+          "SELECT l.sub_id AS lecture_id, l.sub_title AS lecture_title, " +
+          "c.title AS course_title, l.processed_at " +
+          "FROM lectures l JOIN courses c ON c.course_id = l.course_id " +
+          "WHERE (" + keywords.map(() => condition).join(" OR ") + ")" + sqlCourse,
+          [...keywords, ...(course_ids ?? [])], db,
+        ).map(row => ({ ...row, mode, lecture_title: row.lecture_title || "", course_title: row.course_title || "" }));
+      });
+      return found.sort((a, b) =>
+        _orderValues(b.processed_at ?? "", a.processed_at ?? "") ||
+        _orderValues(a.lecture_id, b.lecture_id) || modeRank[a.mode] - modeRank[b.mode]);
+    },
+  };
+}
+
+function _orderValues(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 window.ICS.db = {
+  agentReader: _agentReader,
+  lectureSource: id => _queryAll(
+    "SELECT l.sub_title AS lecture_title, c.title AS course_title, c.teacher " +
+    "FROM lectures l JOIN courses c ON c.course_id = l.course_id WHERE l.sub_id = ?", [id],
+  )[0],
   initDB: _initFromBytes,
   initEmpty: _initEmpty,
   attachShard: _attachShard,
@@ -432,12 +528,10 @@ window.ICS.db = {
   getLecture: _getLecture,
   getPptPages: _getPptPages,
   searchSummaries: _searchSummaries,
-  getAllCourses: _getAllCourses,
   getAllCoursesTerms: _getAllCoursesTerms,
   searchAllCourses: _searchAllCourses,
   countAllCourses: _countAllCourses,
   getCoursesByIds: _getCoursesByIds,
   getAllCoursesDepts: _getAllCoursesDepts,
-  getSubscribedCourseIds: _getSubscribedCourseIds,
   getMeta: _getMeta,
 };

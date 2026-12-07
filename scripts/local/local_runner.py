@@ -57,7 +57,10 @@ def load_dotenv() -> None:
 
 
 def require_configuration() -> None:
-    required = ("STUID", "UISPSW", "COURSE_IDS", "SMTP_EMAIL", "SMTP_PASSWORD", "RECEIVER_EMAIL")
+    required = (
+        "STUID", "UISPSW", "UIS_TOTP_SECRET", "COURSE_IDS",
+        "SMTP_EMAIL", "SMTP_PASSWORD", "RECEIVER_EMAIL",
+    )
     missing = [name for name in required if not os.environ.get(name, "").strip()]
     providers = ("DEEPSEEK_API_KEY", "DASHSCOPE_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY")
     if not any(os.environ.get(name, "").strip() for name in providers):
