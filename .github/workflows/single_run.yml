@@ -12,12 +12,18 @@ on:
         required: false
         default: false
         type: boolean
+      allow_cloud_uis_login:
+        description: "I understand that cloud login can trigger UIS security verification"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
   run:
+    if: ${{ inputs.allow_cloud_uis_login == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
 

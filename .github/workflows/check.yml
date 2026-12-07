@@ -1,17 +1,22 @@
 name: iCourse Check
 
 on:
-  schedule:
-    # Every day at 19:36 BTC (UTC + 8)
-    # 设计这个奇怪的时间是为了避免整点时的github队列峰值，避免排队过久。
-    - cron: "36 11 * * *"
   workflow_dispatch:
+    inputs:
+      allow_cloud_uis_login:
+        description: "I understand that cloud login can trigger UIS security verification"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: write
 
 jobs:
   check:
+    # Use the local runner for scheduled checks. This cloud path remains
+    # opt-in only for users who explicitly accept the UIS account-risk.
+    if: ${{ inputs.allow_cloud_uis_login == true }}
     runs-on: ubuntu-latest
     timeout-minutes: 360
 

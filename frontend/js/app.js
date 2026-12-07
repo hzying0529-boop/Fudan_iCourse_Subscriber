@@ -965,6 +965,12 @@ document.addEventListener("alpine:init", () => {
     },
     // ── Single-run (right column) ────────────────────────────────────
     async runSingleRunWorkflow() {
+      this._toast(
+        "云端 iCourse 登录已停用以避免触发 UIS 异地验证。请在连接校园网或官方 VPN 的电脑上运行 scripts/local/run-local.ps1。",
+        "error"
+      );
+      return;
+
       if (this.singleRunTriggering) return;
       if (!this.singleRunIds.length) {
         this._toast("单次运行列表为空", "error");
