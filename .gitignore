@@ -28,6 +28,7 @@ get_course_text/
 
 # Workflow log dumps fetched by helper scripts — keep local
 _run_logs/
+logs/
 
 # Production-test script outputs (raw audio, intermediate JSON, etc.)
 test_prod_out/
