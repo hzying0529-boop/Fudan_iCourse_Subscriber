@@ -11,11 +11,16 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
+from urllib.request import urlretrieve
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA_DIR = ROOT / "data"
 DB_PATH = DATA_DIR / "icourse.db"
+SENSEVOICE_DIR = ROOT / "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17"
+SENSEVOICE_ARCHIVE = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17.tar.bz2"
+ASR_RELEASE_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models"
 
 
 def run(*args: str, cwd: Path | None = None, capture: bool = False) -> subprocess.CompletedProcess:
@@ -75,6 +80,37 @@ def require_configuration() -> None:
         os.environ["PATH"] = str(ffmpeg.parent) + os.pathsep + os.environ.get("PATH", "")
     if shutil.which("ffmpeg") is None:
         raise RuntimeError("ffmpeg is not on PATH. Install it first (see docs/local-run.md), then retry.")
+
+
+def _safe_extract(archive: tarfile.TarFile, destination: Path) -> None:
+    """Extract a model archive without allowing paths outside the repository."""
+    root = destination.resolve()
+    for member in archive.getmembers():
+        target = (destination / member.name).resolve()
+        if target != root and root not in target.parents:
+            raise RuntimeError(f"Unsafe path in ASR model archive: {member.name}")
+    archive.extractall(destination)
+
+
+def ensure_asr_models() -> None:
+    """Fetch the same ASR assets used by the GitHub Actions workflow, once."""
+    model_file = SENSEVOICE_DIR / "model.int8.onnx"
+    tokens_file = SENSEVOICE_DIR / "tokens.txt"
+    vad_file = ROOT / "silero_vad.onnx"
+    if model_file.is_file() and tokens_file.is_file() and vad_file.is_file():
+        return
+
+    print("ASR speech models are missing; downloading the official one-time model bundle...")
+    with tempfile.TemporaryDirectory(prefix="icourse-asr-") as temp:
+        temp_dir = Path(temp)
+        if not (model_file.is_file() and tokens_file.is_file()):
+            archive = temp_dir / SENSEVOICE_ARCHIVE
+            urlretrieve(f"{ASR_RELEASE_URL}/{SENSEVOICE_ARCHIVE}", archive)
+            with tarfile.open(archive, "r:bz2") as bundle:
+                _safe_extract(bundle, ROOT)
+        if not vad_file.is_file():
+            urlretrieve(f"{ASR_RELEASE_URL}/silero_vad.onnx", vad_file)
+    print("ASR speech models are ready.")
 
 
 def fetch_data_branch() -> bool:
@@ -181,6 +217,7 @@ def main() -> int:
     os.chdir(ROOT)
     load_dotenv()
     require_configuration()
+    ensure_asr_models()
     if args.sync_only:
         publish_database()
         return 0
