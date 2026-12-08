@@ -60,7 +60,9 @@ def tail(path: Path, limit: int = 16000) -> str:
     with path.open("rb") as stream:
         stream.seek(0, os.SEEK_END)
         stream.seek(max(0, stream.tell() - limit))
-        return stream.read().decode("utf-8", errors="replace")
+        # PowerShell's redirected output is encoded with the local Windows
+        # code page (GB18030 on this machine), not necessarily UTF-8.
+        return stream.read().decode("gb18030", errors="replace")
 
 
 def current_from_log(path: Path) -> dict[str, str]:
@@ -113,8 +115,11 @@ def snapshot(db_path: Path, order: tuple[str, ...], log_path: Path, pid: int | N
     except sqlite3.Error as exc:
         errors.append({"sub_id": "database", "title": "数据库暂时繁忙", "stage": "读取", "message": str(exc)})
     modified = ""
-    if db_path.is_file():
-        modified = __import__("datetime").datetime.fromtimestamp(db_path.stat().st_mtime).strftime("%Y-%m-%d %H:%M:%S")
+    # SQLite WAL writes usually change -wal while leaving the main DB's
+    # timestamp untouched until checkpoint; report whichever file is newest.
+    timestamps = [path.stat().st_mtime for path in (db_path, db_path.with_name(db_path.name + "-wal")) if path.is_file()]
+    if timestamps:
+        modified = __import__("datetime").datetime.fromtimestamp(max(timestamps)).strftime("%Y-%m-%d %H:%M:%S")
     return {"running": process_running(pid), "database_updated": modified, "current": current_from_log(log_path), "courses": courses, "errors": errors}
 
 
