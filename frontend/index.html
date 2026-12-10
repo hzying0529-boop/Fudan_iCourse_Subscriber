@@ -210,7 +210,11 @@
   <!-- ─── SETUP WIZARD ─── -->
   <div x-show="view === 'setup'" class="max-w-md mx-auto p-6 mt-8">
     <h2 class="text-xl font-bold text-gray-800 mb-1">iCourse Subscriber</h2>
-    <p class="text-sm text-gray-500 mb-6">Enter your credentials to connect to your encrypted database.</p>
+    <p class="text-sm text-gray-500 mb-3">Enter your credentials to connect to your encrypted database.</p>
+    <div class="mb-6 rounded-lg border border-blue-100 bg-blue-50 px-3 py-2 text-xs leading-5 text-blue-800">
+      连接信息只保存在当前浏览器的本地存储中，不会上传到 GitHub。
+      更换浏览器、使用无痕窗口或清理站点数据后，需要重新输入。
+    </div>
 
     <div class="space-y-4">
       <!-- Repo info -->
