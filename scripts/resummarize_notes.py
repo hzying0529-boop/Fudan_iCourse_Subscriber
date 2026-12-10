@@ -61,6 +61,7 @@ def main() -> int:
                   WHERE l.course_id IN ({placeholders})
                     AND l.transcript IS NOT NULL AND l.transcript != ''
                     AND l.summary IS NOT NULL AND l.summary != ''
+                    AND (l.summary_model IS NULL OR l.summary_model NOT LIKE '%web-notes-v1%')
                   ORDER BY l.course_id, l.date, l.sub_id"""
     rows = db.conn.execute(query, course_ids).fetchall()
     if args.limit:
