@@ -384,7 +384,7 @@
 
         <!-- Summary -->
         <div x-show="detailView === 'summary'"
-             class="prose"
+             class="prose study-note"
              x-html="renderMd(currentLecture.summary || '')"
              x-effect="detailView === 'summary' && currentLecture && $nextTick(() => activateKaTeX($el))">
         </div>

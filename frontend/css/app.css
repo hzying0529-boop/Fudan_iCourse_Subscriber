@@ -49,6 +49,28 @@
 .prose blockquote { border-left: 4px solid #3498db; padding: 6px 14px; margin: 0.8em 0; background: #f8f9fa; color: #555; }
 .prose hr { border: none; border-top: 1px solid #e0e0e0; margin: 1.5em 0; }
 
+/* Structured study-note reader. Summaries remain ordinary Markdown so they
+   work in email/export too; this only improves the on-page reading rhythm. */
+.study-note { max-width: 52rem; }
+.study-note > h3:first-child { margin-top: 0; }
+.study-note h3 {
+  border-bottom: 2px solid #60a5fa;
+  padding-bottom: .35em;
+  color: #243b53;
+}
+.study-note h4 {
+  border-left: 3px solid #93c5fd;
+  padding-left: .6em;
+  color: #334e68;
+}
+.study-note table { font-size: 13px; }
+.study-note th { background: #eff6ff; color: #1e3a5f; }
+.study-note td:first-child { min-width: 4.8em; font-weight: 600; color: #b42318; }
+.study-note blockquote { border-left-color: #60a5fa; background: #f8fbff; color: #334e68; }
+@media (max-width: 640px) {
+  .study-note table { display: block; overflow-x: auto; white-space: normal; }
+}
+
 /* Lecture state badges */
 .badge-ready      { background: #e8f5e9; color: #2e7d32; }
 .badge-processing { background: #fff3e0; color: #e65100; }
