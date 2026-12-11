@@ -26,17 +26,6 @@ USER_AGENT = (
 # 同名 provider 多次出现 → resolve_model_providers() 把它们的 models 合并到首次出
 # 现的那条；这避免 Summarizer 内部按 name 索引 client 字典时被后写覆盖。
 MODEL_PROVIDERS: list[dict] = [
-    # OpenAI is first when configured: it is the preferred provider for the
-    # detailed web-study notes.  Leave OPENAI_API_KEY unset to skip it.
-    {
-        "name": "openai",
-        "api_key_env": "OPENAI_API_KEY",
-        "base_url_env": "OPENAI_BASE_URL",
-        "default_base_url": "https://api.openai.com/v1",
-        "models": [
-            "gpt-6.1-terra",
-        ],
-    },
     {
         "name": "modelscope",
         "api_key_env": "DASHSCOPE_API_KEY",
@@ -55,6 +44,18 @@ MODEL_PROVIDERS: list[dict] = [
         "default_base_url": "https://api.deepseek.com/v1",
         "models": [
             "deepseek-v4-flash"
+        ],
+    },
+    # Use OpenAI as a fallback when it is configured.  DeepSeek is placed
+    # first because this local installation currently has funded API credit
+    # there; leave OPENAI_API_KEY unset to skip this provider altogether.
+    {
+        "name": "openai",
+        "api_key_env": "OPENAI_API_KEY",
+        "base_url_env": "OPENAI_BASE_URL",
+        "default_base_url": "https://api.openai.com/v1",
+        "models": [
+            "gpt-6.1-terra",
         ],
     },
     # {
